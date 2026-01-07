@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>吃单词的海豹</title>
+    <style>
+        :root {
+            --ac-green: #a8e6cf;
+            --ac-pink: #ffb7b2;
+            --ac-brown: #6d4c41;
+            --ac-cream: #fdfcf0;
+        }
+
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: "Microsoft YaHei", sans-serif; }
+
+        /* 游戏主舞台 */
+        #game-canvas {
+            width: 100vw; height: 100vh;
+            background: url('bg.jpg') center bottom / cover no-repeat;
+            position: relative;
+            display: flex; flex-direction: column; align-items: center;
+        }
+
+        /* 1. 顶部状态栏 */
+        #status-bar {
+            position: absolute; top: 20px; width: 90%; max-width: 800px;
+            display: flex; justify-content: space-between; align-items: center;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 12px 25px; border-radius: 50px; z-index: 100;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.05);
+        }
+
+        /* 2. 单词气泡区 */
+        #word-display-area {
+            position: absolute; top: 100px; z-index: 90;
+            display: flex; justify-content: center; align-items: center;
+            min-height: 200px;
+        }
+
+        #word-bubble {
+            background: url('bubble.png') no-repeat center center;
+            background-size: contain;
+            padding: 200px 400px;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 42px;
+            font-weight: bold;
+            color: var(--ac-brown);
+            text-align: center;
+            transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            filter: drop-shadow(0 8px 15px rgba(0,0,0,0.1));
+            min-width: 300px;
+        }
+
+        /* 3. 角色展示区 */
+        #dog-stage {
+            position: absolute; bottom: 220px;
+            display: flex; justify-content: center; align-items: flex-end;
+        }
+
+        /* Q弹动画嵌套结构 */
+        .hop-layer { animation: bounce-y 0.8s infinite; animation-play-state: paused; }
+        .squash-layer { transform-origin: bottom center; animation: squash-stretch 0.8s infinite; animation-play-state: paused; }
+
+        @keyframes bounce-y {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-80px); }
+        }
+
+        @keyframes squash-stretch {
+            0%, 100% { transform: scale(1.2, 0.8); }
+            15% { transform: scale(1, 1); }
+            50% { transform: scale(0.9, 1.2); }
+            85% { transform: scale(1, 1); }
+        }
+
+        #dog-sprite {
+            width: 150px; height: auto;
+            transition: transform 0.4s ease;
+            transform-origin: bottom center;
+        }
+
+        /* 4. 底部选项区 */
+        #quiz-options { position: absolute; bottom: 60px; display: flex; gap: 20px; z-index: 100; }
+        .opt-btn {
+            background: var(--ac-cream); border: 3px solid var(--ac-green);
+            padding: 18px 40px; border-radius: 50px;
+            font-size: 22px; font-weight: bold; cursor: pointer;
+            color: var(--ac-brown); transition: 0.2s;
+            box-shadow: 0 5px 0 var(--ac-green);
+        }
+        .opt-btn:hover { transform: translateY(-3px); box-shadow: 0 8px 0 var(--ac-green); }
+        .opt-btn:active { transform: translateY(2px); box-shadow: 0 0 0 var(--ac-green); }
+
+        /* 侧边栏词库 */
+        #drawer {
+            position: fixed; left: -320px; top: 0; width: 300px; height: 100%;
+            background: #fff; z-index: 200; padding: 20px; transition: 0.4s;
+        }
+        #drawer.open { left: 0; }
+        #drawer-handle {
+            position: absolute; right: -50px; top: 20px;
+            background: var(--ac-pink); color: white; border: none;
+            padding: 15px; border-radius: 0 15px 15px 0; cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <audio id="bgm" loop src="bgm.mp3"></audio>
+
+    <div id="game-canvas">
+        <div id="status-bar">
+            <div style="font-weight:bold;">阶段: <span id="stage-num">1</span> | 进度: <span id="prog-num">0</span>/10</div>
+            
+            <button onclick="toggleMusic()" id="m-btn" style="border:none; background:var(--ac-pink); color:white; padding:5px 15px; border-radius:20px; cursor:pointer; font-weight:bold;">🎵 播放音乐</button>
+
+            <div style="font-weight:bold;">积分: <span id="score-num">0</span></div>
+        </div>
+
+        <div id="word-display-area">
+            <div id="word-bubble">Ready?</div>
+        </div>
+
+        <div id="dog-stage">
+            <div id="hop-layer" class="hop-layer">
+                <div id="squash-layer" class="squash-layer">
+                    <img id="dog-sprite" src="dog1.png">
+                </div>
+            </div>
+        </div>
+
+        <div id="quiz-options"></div>
+    </div>
+
+    <div id="drawer">
+        <button id="drawer-handle" onclick="document.getElementById('drawer').classList.toggle('open')">词库</button>
+        <h3>导入词库</h3>
+        <div style="margin: 10px 0; border: 1px dashed var(--ac-green); padding: 10px; border-radius: 10px;">
+            <input type="file" id="fileInput" accept=".txt" style="display: none;">
+            <button onclick="document.getElementById('fileInput').click()" style="width:100%; padding:10px; background:var(--ac-pink); border:none; border-radius:10px; color:white; cursor:pointer; font-weight:bold;">📂 从电脑导入 TXT 文件</button>
+        </div>
+        <textarea id="word-input" style="width:90%; height:300px; padding:10px;" placeholder="单词, 翻译"></textarea>
+        <button onclick="saveWords()" style="width:100%; padding:15px; margin-top:10px; background:var(--ac-green); color:var(--ac-brown); font-weight:bold; border:none; border-radius:15px; cursor:pointer;">开始培养</button>
+    </div>
+<script>
+    // --- 1. 游戏基础状态 ---
+    let gameState = {
+        stage: 1,
+        progress: 0,        // 当前阶段的答对进度 (0-10)
+        totalScore: 0,
+        words: [{w: "Bouncy", d: "有弹性的"}, {w: "Grow", d: "成长"}, {w: "Puppy", d: "小狗"}],
+        currentWord: null,
+        fatnessPerCorrect: 0.1, // 每对一题增量
+        stageJump: 1.2          // 每升一级的基础体型跳跃
+    };
+
+    const dogImg = document.getElementById('dog-sprite');
+    const hopLayer = document.getElementById('hop-layer');
+    const squashLayer = document.getElementById('squash-layer');
+    const bubble = document.getElementById('word-bubble');
+    const bgm = document.getElementById('bgm');
+
+    // --- 2. Q弹动画逻辑 ---
+    function playBounceAnimation() {
+        // 重置动画时间轴
+        hopLayer.style.animation = 'none';
+        squashLayer.style.animation = 'none';
+        hopLayer.offsetHeight; // 强制重绘
+        
+        // 触发位移和挤压动画
+        hopLayer.style.animation = 'bounce-y 0.8s ease';
+        squashLayer.style.animation = 'squash-stretch 0.8s ease';
+    }
+
+    // 随机原地弹跳逻辑
+    function startRandomIdle() {
+        setTimeout(() => {
+            // 如果当前没在跳，则触发随机跳跃
+            if(hopLayer.style.animationPlayState !== 'running') playBounceAnimation();
+            startRandomIdle();
+        }, Math.random() * 3000 + 3000); // 3-6秒随机跳
+    }
+
+    // --- 3. 游戏核心逻辑 ---
+    function nextQuestion() {
+        if (gameState.words.length === 0) return;
+        
+        // 随机抽取单词
+        gameState.currentWord = gameState.words[Math.floor(Math.random() * gameState.words.length)];
+        
+        // 气泡切换动效
+        bubble.style.transform = "scale(0)";
+        setTimeout(() => {
+            bubble.innerText = gameState.currentWord.w;
+            bubble.style.transform = "scale(1)";
+        }, 150);
+
+        // 生成选项
+        let options = [gameState.currentWord.d];
+        while (options.length < 3 && options.length < gameState.words.length) {
+            let rd = gameState.words[Math.floor(Math.random() * gameState.words.length)].d;
+            if (!options.includes(rd)) options.push(rd);
+        }
+        options.sort(() => Math.random() - 0.5);
+
+        // 渲染按钮
+        const area = document.getElementById('quiz-options');
+        area.innerHTML = '';
+        options.forEach(opt => {
+            const btn = document.createElement('button');
+            btn.className = 'opt-btn';
+            btn.innerText = opt;
+            btn.onclick = () => handleAnswer(opt);
+            area.appendChild(btn);
+        });
+    }
+
+    function handleAnswer(selected) {
+        if (selected === gameState.currentWord.d) {
+            // 答对逻辑
+            gameState.totalScore += 10;
+            gameState.progress += 1; 
+            playBounceAnimation(); // 答对时开心跳跃
+
+            // 检查进化
+            if (gameState.progress >= 10) {
+                if (gameState.stage < 10) {
+                    gameState.stage++;
+                    gameState.progress = 0; // 重置当前进度
+                    alert(`🎊 进化！小狗进入第 ${gameState.stage} 阶段！`);
+                } else {
+                    alert("⭐ 满级达成！");
+                }
+            }
+        } else {
+            // 答错逻辑：比例缩小一个单位
+            gameState.progress = Math.max(0, gameState.progress - 1);
+        }
+        
+        updateVisuals();
+        nextQuestion();
+    }
+
+    // 更新视觉表现（核心进化算法）
+    function updateVisuals() {
+        document.getElementById('stage-num').innerText = gameState.stage;
+        document.getElementById('prog-num').innerText = gameState.progress;
+        document.getElementById('score-num').innerText = gameState.totalScore;
+
+        // 计算比例：确保 dog2 初始大于 dog1 最大值
+        let baseScale = 1 + (gameState.stage - 1) * gameState.stageJump; 
+        let currentScale = baseScale + (gameState.progress * gameState.fatnessPerCorrect);
+
+        // 更新图片路径
+        dogImg.src = `dog${gameState.stage}.png`;
+        
+        // 应用计算后的总比例
+        dogImg.style.transform = `scale(${currentScale})`;
+    }
+
+    // --- 4. 词库与工具功能 ---
+    function toggleMusic() {
+        const btn = document.getElementById('m-btn');
+        if (bgm.paused) {
+            bgm.play();
+            btn.innerText = "⏸ 暂停音乐";
+        } else {
+            bgm.pause();
+            btn.innerText = "🎵 播放音乐";
+        }
+    }
+
+    function saveWords() {
+        const raw = document.getElementById('word-input').value;
+        importFromText(raw);
+    }
+
+    // 统一解析函数（支持手动粘贴和文件读取）
+    function importFromText(text) {
+        if (!text || !text.trim()) return;
+        const lines = text.split('\n');
+        const parsed = lines.map(l => {
+            // 兼容中英文逗号
+            const parts = l.replace('，', ',').split(',');
+            return parts.length >= 2 ? {w: parts[0].trim(), d: parts[1].trim()} : null;
+        }).filter(v => v);
+
+        if (parsed.length > 0) {
+            gameState.words = parsed;
+            alert(`成功导入 ${parsed.length} 个单词！`);
+            document.getElementById('drawer').classList.remove('open');
+            nextQuestion();
+        } else {
+            alert("导入失败，请检查格式是否为：单词, 翻译");
+        }
+    }
+
+    // --- 5. 初始化运行 ---
+    window.onload = () => {
+        nextQuestion();
+        startRandomIdle();
+
+        // 监听本地 TXT 文件导入
+        const fileInput = document.getElementById('fileInput');
+        fileInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const content = event.target.result;
+                importFromText(content);
+            };
+            reader.readAsText(file, 'UTF-8'); 
+        });
+    };
+</script>
+</body>
+</html>
